@@ -8,16 +8,16 @@ The Verizon router is now connected to SW1 on VLAN 50 (HOME-NETWORK), and wired 
 
 The U7 Lite firmware update and standalone setup through the UniFi phone app are complete. Wireless addressing and internet access have been verified, and speed testing is complete. The final 5 GHz settings are **80 MHz on channel 149**.
 
-Both switch configurations and the AP settings are saved. Separate configuration backups and restart recovery testing remain future tasks.
+Both switch configurations and the AP settings are saved. Both switch configurations have been backed up. Restart recovery testing is still pending.
 
-The Verizon CR1000A will remain my main router until I purchase and configure the Protectli Vault V1610. Virtualization, Splunk, and dedicated monitoring are later parts of the project.
+The Verizon CR1000A will remain my main router until I purchase and configure the Protectli Vault V1610. The Acer now runs Proxmox VE and hosts an Ubuntu Server VM for Splunk Enterprise. I verified that Splunk can search its internal logs. Connecting SW1 as a log source is the next monitoring task.
 
 ## Goals
 
 - Build a reliable wired and wireless home network.
 - Learn Cisco configuration and network troubleshooting through hands-on work.
 - Separate home, guest, and lab traffic with verified firewall rules.
-- Add a dedicated server for virtual machines, Splunk, and monitoring.
+- Collect switch logs in Splunk and use searches to verify when network events occurred.
 - Keep useful configuration notes, diagrams, and test results.
 
 ## Equipment
@@ -30,7 +30,8 @@ The Verizon CR1000A will remain my main router until I purchase and configure th
 | Cisco WS-C2960X-24PD-L | PoE+ switch — SW1-HOMELAB |
 | Cisco WS-C2960X-24TS-L | Second switch — LAB-SW2 |
 | Ubiquiti U7 Lite | Operational on SW1 port 21; firmware updated and standalone Wi-Fi setup complete |
-| Acer Predator Helios 300 PH315-54 | Current lab laptop; 16 GB RAM |
+| Acer Predator Helios 300 PH315-54 | Proxmox host with 16 GB RAM (2 × 8 GB) |
+| 2 TB external USB hard drive | Proxmox installation and VM storage |
 | USB-to-RJ45 FTDI console cable | Switch console access |
 | Monoprice Cat6 Ethernet cable | Purchased; cable preparation/testing details still to be documented |
 | Cat6 RJ45 pass-through connectors, 50-pack | Purchased; compatibility to be checked before use |
@@ -43,7 +44,6 @@ The Verizon CR1000A will remain my main router until I purchase and configure th
 | --- | --- |
 | Protectli Vault V1610 | Main router and firewall |
 | Cisco C1111-8P | Lab router |
-| Dedicated server — model undecided | Splunk, monitoring, and other virtual machines |
 
 **Internet service:** Verizon Fios, 1 Gbps.
 
@@ -68,7 +68,7 @@ VLAN 50 extends the existing Verizon LAN through the switches. It uses **192.168
 | --- | --- | --- | --- |
 | SW1 | Gi1/0/1 | Management laptop | Access VLAN 10 |
 | SW1 | Gi1/0/21 | U7 Lite AP | Access VLAN 50; automatic PoE |
-| SW1 | Gi1/0/22 | Temporary wired client test | Access VLAN 50 |
+| SW1 | Gi1/0/22 | Acer Proxmox host | Access VLAN 50 |
 | SW1 | Gi1/0/23 | Verizon LAN uplink | Access VLAN 50 |
 | SW1 | Gi1/0/24 | Trunk to SW2 port 24 | VLANs 10, 20, 30, 40, 50; native 999 |
 | SW2 | Gi1/0/24 | Trunk to SW1 port 24 | VLANs 10, 20, 30, 40, 50; native 999 |
@@ -116,8 +116,8 @@ Changing channel width and disabling the nearby Verizon Wi-Fi improved the obser
 
 ## Next Steps
 
-1. Export private recovery copies of both saved switch configurations; sanitize any examples before publishing.
-2. Record cable testing and physical labels; confirm the final role of the temporary test port.
+1. From the SW1 console, test reachability to the Splunk VM. Then configure syslog collection and verify a switch event in Splunk.
+2. Record cable testing and physical labels for the current connections.
 3. Document room-by-room coverage and monitor Wi-Fi stability during normal use.
 4. After backing up, verify recovery by restarting devices one at a time.
 5. Add routing and firewall policies when the Protectli is installed, then test isolation.
@@ -129,7 +129,7 @@ Changing channel width and disabling the nearby Verizon Wi-Fi improved the obser
 | C01 | Verizon LAN port to SW1 Gi1/0/23 |
 | C02 | SW1 Gi1/0/24 to SW2 Gi1/0/24 |
 | C03 | SW1 Gi1/0/21 to U7 Lite |
-| C04 | Laptop to SW1 Gi1/0/1 for management; port 22 for VLAN 50 testing |
+| C04 | Acer Proxmox host to SW1 Gi1/0/22 |
 
 These are proposed labels; physical labeling has not yet been documented.
 
@@ -178,3 +178,22 @@ Lab isolation has not been verified. I'll confirm traffic separation and the req
 - Settled on **80 MHz / channel 149** after retesting; 160 MHz / channel 36 was a temporary trial.
 - Saved both switch configurations and the AP settings.
 - Left separate backup exports, restart recovery checks, and future firewall isolation testing on the remaining-work list.
+
+### December 4, 2026 — Proxmox and Splunk
+
+I installed Proxmox VE 9.3 on the Acer's 2 TB external USB drive so I could keep Windows on the internal 512 GB SSD. With the Acer connected to SW1 port 22, I signed in to the Proxmox dashboard from my phone.
+
+| VM setting | Configuration |
+| --- | --- |
+| Guest | `splunk-server`, Ubuntu Server 24.04 LTS |
+| Compute | 4 vCPUs and 8 GiB RAM |
+| Storage | 100 GiB virtual disk on `local-lvm` |
+| Network | VirtIO adapter on `vmbr0`, untagged, IPv4 via DHCP |
+
+I connected to the VM over SSH from the Acer, updated Ubuntu, installed Splunk Enterprise, and started it under the dedicated `splunk` Linux account. I signed in to Splunk Web and ran this search:
+
+```spl
+index=_internal earliest=-15m | stats count
+```
+
+The count was **1**, confirming that Splunk indexed and returned an internal event. SW1 reachability and syslog ingestion are still untested.
