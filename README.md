@@ -4,13 +4,13 @@ I'm building this home network and lab to get hands-on experience with Cisco net
 
 ## Current Status
 
-The Verizon router is now connected to SW1 on VLAN 50 (HOME-NETWORK), and wired internet access through SW1 has been tested. VLAN 50 is allowed across the existing inter-switch trunk, with forwarding confirmed on SW2. Wired connectivity through SW2 has also been validated.
+The Verizon router is now connected to SW1 on VLAN 50 (HOME-NETWORK), and wired internet access through SW1 has been tested. Wired connectivity through SW2 was verified in November. The December 4 trunk check on SW1 showed VLANs 10, 20, 30, and 40 on the inter-switch link.
 
 The U7 Lite firmware update and standalone setup through the UniFi phone app are complete. Wireless addressing and internet access have been verified, and speed testing is complete. The final 5 GHz settings are **80 MHz on channel 149**.
 
 Both switch configurations and the AP settings are saved. Both switch configurations have been backed up. Restart recovery testing is still pending.
 
-The Verizon CR1000A will remain my main router until I purchase and configure the Protectli Vault V1610. The Acer now runs Proxmox VE and hosts an Ubuntu Server VM for Splunk Enterprise. I verified that Splunk can search its internal logs. Connecting SW1 as a log source is the next monitoring task.
+The Verizon CR1000A will remain my main router until I purchase and configure the Protectli Vault V1610. The Acer now runs Proxmox VE and hosts an Ubuntu Server VM for Splunk Enterprise. I verified that Splunk can search its internal logs. I captured a syslog event from SW1 on the VM. Finding that switch event in a Splunk search is the next verification step.
 
 ## Goals
 
@@ -49,7 +49,7 @@ The Verizon CR1000A will remain my main router until I purchase and configure th
 
 ## Switch Configuration Progress
 
-The current inter-switch link is **Gi1/0/24 on both switches**, confirmed using interface status and CDP. It is an 802.1Q trunk with native VLAN 999. VLAN 50 was added to the existing allowed list without replacing VLANs 10, 20, 30, and 40.
+The current inter-switch link is **Gi1/0/24 on both switches**, confirmed using interface status and CDP. It is an 802.1Q trunk with native VLAN 999. The December 4 output from SW1 showed VLANs 10, 20, 30, and 40 allowed on this link. The SW2 side was last checked in November.
 
 | VLAN | Name | Current use |
 | --- | --- | --- |
@@ -68,10 +68,10 @@ VLAN 50 extends the existing Verizon LAN through the switches. It uses **192.168
 | --- | --- | --- | --- |
 | SW1 | Gi1/0/1 | Management laptop | Access VLAN 10 |
 | SW1 | Gi1/0/21 | U7 Lite AP | Access VLAN 50; automatic PoE |
-| SW1 | Gi1/0/22 | Acer Proxmox host | Access VLAN 50 |
+| SW1 | Gi1/0/22 | Acer Proxmox host | 802.1Q trunk, native VLAN 50, tagged VLAN 10 for syslog |
 | SW1 | Gi1/0/23 | Verizon LAN uplink | Access VLAN 50 |
-| SW1 | Gi1/0/24 | Trunk to SW2 port 24 | VLANs 10, 20, 30, 40, 50; native 999 |
-| SW2 | Gi1/0/24 | Trunk to SW1 port 24 | VLANs 10, 20, 30, 40, 50; native 999 |
+| SW1 | Gi1/0/24 | Trunk to SW2 port 24 | VLANs 10, 20, 30, 40, native 999 (Dec 4) |
+| SW2 | Gi1/0/24 | Trunk to SW1 port 24 | VLANs 10, 20, 30, 40, 50, native 999 (last checked Nov 12) |
 
 Ports 21–23 on SW1 were reassigned from VLAN 40 during this session. PortFast was removed from the Verizon uplink. The AP port retains its edge PortFast setting.
 
@@ -116,7 +116,7 @@ Changing channel width and disabling the nearby Verizon Wi-Fi improved the obser
 
 ## Next Steps
 
-1. From the SW1 console, test reachability to the Splunk VM. Then configure syslog collection and verify a switch event in Splunk.
+1. Find the captured SW1 event in Splunk, persist the VM’s VLAN 10 address, verify the allowed VLAN list on port 22, and save the verified SW1 running configuration.
 2. Record cable testing and physical labels for the current connections.
 3. Document room-by-room coverage and monitor Wi-Fi stability during normal use.
 4. After backing up, verify recovery by restarting devices one at a time.
@@ -196,4 +196,18 @@ I connected to the VM over SSH from the Acer, updated Ubuntu, installed Splunk E
 index=_internal earliest=-15m | stats count
 ```
 
-The count was **1**, confirming that Splunk indexed and returned an internal event. SW1 reachability and syslog ingestion are still untested.
+The count was **1**, confirming that Splunk indexed and returned an internal event.
+
+### December 4, 2026 — SW1 syslog delivery
+
+SW1's management interface on VLAN 10 came up at `192.168.10.2`. It had no default gateway and could not reach the VM's VLAN 50 address. I configured SW1 port 22 as a trunk, enabled VLAN filtering on the Proxmox bridge `vmbr0`, and added a second VirtIO adapter to VM 100.
+
+| Ubuntu interface | Switch VLAN | Address | Purpose |
+| --- | --- | --- | --- |
+| `ens18` | 50, untagged | `192.168.1.168/24` via DHCP | Splunk Web and the VM’s existing network connection |
+| `ens19` | 10, tagged by Proxmox on `net1` | `192.168.10.168/24`, temporary | Receive syslog directly from SW1 |
+
+- **Connectivity.** A repeat ping from `ens19` to SW1 received all three replies.
+- **Splunk input.** I configured UDP port 5514, index `main`, and source type `cisco_syslog`. A locally generated test message appeared in search.
+- **Switch delivery.** I configured SW1 to send informational syslog to `192.168.10.168:5514`. A packet capture on `ens19` showed a datagram from `192.168.10.2` containing `%SYS-5-CONFIG_I: Configured from console by console`.
+- **Where I paused.** The switch event reached Ubuntu. A matching indexed event is still unconfirmed. The switch stamped the packet in September during the December test, so the next search needs to include that timestamp. The VLAN 10 address was assigned at runtime and still needs a persistent Ubuntu configuration. The last port 22 output I captured allowed VLANs 1–4094. I still need to verify the intended 10,50 list and save the switch configuration.
