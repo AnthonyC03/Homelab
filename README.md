@@ -142,6 +142,27 @@ These are proposed labels; physical labeling has not yet been documented.
 
 Lab isolation has not been verified. I'll confirm traffic separation and the required firewall rules before running security exercises.
 
+## Switching between Windows and Proxmox
+
+Windows lives on the Acer’s internal SSD. The 2 TB USB drive holds Proxmox, VM 100, and the indexed Splunk logs. Switching to Windows pauses collection. SW1 sends syslog over UDP, so messages sent while the collector is offline leave a gap in Splunk. The USB-to-RJ45 console cable can be unplugged after configuration. Log delivery uses Ethernet on SW1 port 22.
+
+### Boot into Windows
+
+1. At the Proxmox host prompt (`root@pve`), run `qm shutdown 100`.
+2. Run `qm status 100` and wait for `status: stopped`. Then run `systemctl poweroff` on the host.
+3. Once the Acer is fully off, unplug the 2 TB USB drive and power the Acer on. If prompted, select **Windows Boot Manager** from the **F12** boot menu.
+
+### Resume collection
+
+1. Shut down Windows, reconnect the 2 TB drive and the Ethernet cable to SW1 port 22, and boot Proxmox from the external drive.
+2. On the Proxmox host, run `qm status 100`. If stopped, run `qm start 100`.
+3. Inside the Ubuntu VM, run `sudo -u splunk /opt/splunk/bin/splunk status`. If stopped, run `sudo -u splunk /opt/splunk/bin/splunk start`.
+4. Generate a fresh SW1 console configuration event and find its message in Splunk. Use the arrival time to distinguish it from the earlier test. Automatic startup and collection after a host reboot still need a live test.
+
+### Possible move to another host
+
+A move to another computer is an untested option. After a clean shutdown, boot the external drive on a compatible x86-64 host with virtualization enabled and connect its Ethernet adapter to SW1 port 22. From the local console, check that `vmbr0` uses the new physical adapter and still carries tagged VLAN 10 and untagged VLAN 50. Verify VM startup, Splunk Web access, and a fresh switch event before relying on the new host for collection.
+
 ## Setup Log
 
 ### October 29, 2026 — Started Documentation
