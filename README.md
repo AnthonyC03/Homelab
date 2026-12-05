@@ -10,7 +10,7 @@ The U7 Lite firmware update and standalone setup through the UniFi phone app are
 
 Both switch configurations and the AP settings are saved. Both switch configurations have been backed up. Restart recovery testing is still pending.
 
-The Verizon CR1000A will remain my main router until I purchase and configure the Protectli Vault V1610. The Acer now runs Proxmox VE and hosts an Ubuntu Server VM for Splunk Enterprise. I verified that Splunk can search its internal logs. I captured a syslog event from SW1 on the VM. Finding that switch event in a Splunk search is the next verification step.
+The Verizon CR1000A will remain my main router until I purchase and configure the Protectli Vault V1610. The Acer now runs Proxmox VE and hosts an Ubuntu Server VM for Splunk Enterprise. SW1 sends syslog over VLAN 10 to the VM on UDP 5514. I verified end-to-end delivery by finding the switch’s console configuration event in Splunk.
 
 ## Goals
 
@@ -68,7 +68,7 @@ VLAN 50 extends the existing Verizon LAN through the switches. It uses **192.168
 | --- | --- | --- | --- |
 | SW1 | Gi1/0/1 | Management laptop | Access VLAN 10 |
 | SW1 | Gi1/0/21 | U7 Lite AP | Access VLAN 50; automatic PoE |
-| SW1 | Gi1/0/22 | Acer Proxmox host | 802.1Q trunk, native VLAN 50, tagged VLAN 10 for syslog |
+| SW1 | Gi1/0/22 | Acer Proxmox host | 802.1Q trunk allowing VLANs 10 and 50, native VLAN 50, tagged VLAN 10 for syslog |
 | SW1 | Gi1/0/23 | Verizon LAN uplink | Access VLAN 50 |
 | SW1 | Gi1/0/24 | Trunk to SW2 port 24 | VLANs 10, 20, 30, 40, native 999 (Dec 4) |
 | SW2 | Gi1/0/24 | Trunk to SW1 port 24 | VLANs 10, 20, 30, 40, 50, native 999 (last checked Nov 12) |
@@ -116,7 +116,7 @@ Changing channel width and disabling the nearby Verizon Wi-Fi improved the obser
 
 ## Next Steps
 
-1. Find the captured SW1 event in Splunk, persist the VM’s VLAN 10 address, verify the allowed VLAN list on port 22, and save the verified SW1 running configuration.
+1. During a planned Acer reboot, verify that the VM and Splunk start automatically and that a fresh SW1 event is searchable.
 2. Record cable testing and physical labels for the current connections.
 3. Document room-by-room coverage and monitor Wi-Fi stability during normal use.
 4. After backing up, verify recovery by restarting devices one at a time.
@@ -205,9 +205,15 @@ SW1's management interface on VLAN 10 came up at `192.168.10.2`. It had no defau
 | Ubuntu interface | Switch VLAN | Address | Purpose |
 | --- | --- | --- | --- |
 | `ens18` | 50, untagged | `192.168.1.168/24` via DHCP | Splunk Web and the VM’s existing network connection |
-| `ens19` | 10, tagged by Proxmox on `net1` | `192.168.10.168/24`, temporary | Receive syslog directly from SW1 |
+| `ens19` | 10, tagged by Proxmox on `net1` | `192.168.10.168/24`, saved in Netplan | Receive syslog directly from SW1 |
 
 - **Connectivity.** A repeat ping from `ens19` to SW1 received all three replies.
 - **Splunk input.** I configured UDP port 5514, index `main`, and source type `cisco_syslog`. A locally generated test message appeared in search.
 - **Switch delivery.** I configured SW1 to send informational syslog to `192.168.10.168:5514`. A packet capture on `ens19` showed a datagram from `192.168.10.2` containing `%SYS-5-CONFIG_I: Configured from console by console`.
-- **Where I paused.** The switch event reached Ubuntu. A matching indexed event is still unconfirmed. The switch stamped the packet in September during the December test, so the next search needs to include that timestamp. The VLAN 10 address was assigned at runtime and still needs a persistent Ubuntu configuration. The last port 22 output I captured allowed VLANs 1–4094. I still need to verify the intended 10,50 list and save the switch configuration.
+- **Timestamp observed.** SW1 stamped the captured packet in September during the December test. I searched across the wider time range to include that event.
+
+### SW1 event verified in Splunk
+
+I searched for `CONFIG_I` and found the switch’s `%SYS-5-CONFIG_I` event. This verified the path from SW1 through the VLAN 10 interface and UDP input to a searchable event.
+
+I saved `192.168.10.168/24` for `ens19` in Netplan and checked the saved address with `netplan get`. On SW1 I verified that Gi1/0/22 allowed VLANs 10 and 50 with native VLAN 50, then saved the running configuration to startup configuration. Automatic VM and Splunk startup after a host reboot remains untested.
